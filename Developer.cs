@@ -39,10 +39,6 @@ partial class Canvas {
   var menu=new ContextMenuStrip();
   menu.Items.Add("复制 AI 排错提问     Ctrl+J",null,delegate{QueueExport(true);});
   menu.Items.Add("复制 Markdown 代码块     Ctrl+M",null,delegate{QueueExport(false);});
-  menu.Items.Add(new ToolStripSeparator());
-  menu.Items.Add("实心遮挡     B",null,delegate{ActionAt(13);});
-  menu.Items.Add("箭头     A",null,delegate{ActionAt(14);});
-  menu.Items.Add("取色复制 HEX     I",null,delegate{ActionAt(15);});
   return menu;
  }
  void Extra(){
@@ -65,7 +61,8 @@ partial class Canvas {
     c.ActionAt(12);
     var menu=c.extraMenu;
     menu.Close();
-    foreach(int index in new[]{3,4,5,ai?0:1}){
+    Tests.Assert(menu.Items.Count==2,"only export commands in More");
+    int index=ai?0:1;
      c.ActionAt(12);
      Tests.Assert(menu==c.extraMenu&&menu.Visible&&!menu.IsDisposed,"reopen menu "+index);
      if(mouse){
@@ -80,9 +77,8 @@ partial class Canvas {
       menu.PreProcessMessage(ref enter);
      }
      Application.DoEvents();
-     Tests.Assert(!menu.Visible&&(index<2?copied==Wrap("sample",ai)&&c.IsDisposed&&menu.IsDisposed:
-      c.tool==index+10&&!menu.IsDisposed),(mouse?"click ":"enter ")+index);
-    }
+     Tests.Assert(!menu.Visible&&copied==Wrap("sample",ai)&&c.IsDisposed&&menu.IsDisposed,
+      (mouse?"click ":"enter ")+index);
    }
    }
   }

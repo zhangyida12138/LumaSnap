@@ -7,7 +7,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 
 partial class Canvas {
- static readonly int[] order={0,1,14,2,3,4,5,6,7,8,9,10,11,12};
+ static readonly int[] order={0,1,14,2,3,13,4,15,5,6,7,8,9,10,11,12};
  static readonly Color[] swatches={
   Color.FromArgb(255,65,89),Color.FromArgb(255,138,38),Color.FromArgb(255,211,42),
   Color.FromArgb(29,186,116),Color.FromArgb(35,129,255),Color.FromArgb(141,84,246),

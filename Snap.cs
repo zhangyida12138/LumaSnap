@@ -165,7 +165,7 @@ partial class Canvas:Form {
  Stack<Bitmap> undo=new Stack<Bitmap>();
  Color ink=Color.FromArgb(255,65,89);
  Color accent=Color.FromArgb(98,94,250);
- static string[] labels={"画笔","矩形","文字","马赛克","选字","颜色","撤销","贴图","保存","复制","取消","录屏 · R","更多工具","遮挡","箭头 · A"};
+ static string[] labels={"画笔","矩形","文字","马赛克","选字","颜色","撤销","贴图","保存","复制","取消","录屏 · R","更多工具","实心遮挡 · B","箭头 · A","取色复制 HEX · I"};
  static string[] icons={"\uE70F","\uE739","\uE8D2","\uE80A","\uE8C1","","\uE7A7","\uE718","\uE74E","\uE8C8","\uE711","\uE714","\uE712"};
  ToolTip tip=new ToolTip();
  int unit;
@@ -175,7 +175,7 @@ partial class Canvas:Form {
   StartPosition=FormStartPosition.Manual;ClientSize=b.Size;
   TopMost=true;ShowInTaskbar=false;KeyPreview=true;DoubleBuffered=true;
   Cursor=pin?Cursors.SizeAll:Cursors.Cross;
-  using(var g=CreateGraphics())unit=Math.Min(Math.Max(34,(int)(40*g.DpiX/96)),Math.Max(1,b.Width/15));
+  using(var g=CreateGraphics())unit=Math.Min(Math.Max(30,(int)(35*g.DpiX/96)),Math.Max(1,(b.Width-20)/order.Length));
   if(pin){
    area=ClientRectangle;work=b;
    var menu=ContextMenuStrip=new ContextMenuStrip();
@@ -234,10 +234,25 @@ partial class Canvas:Form {
    using(var font=new Font("Segoe MDL2 Assets",unit*.44f,GraphicsUnit.Pixel))
    for(int slot=0;slot<order.Length;slot++){ int i=order[slot];
     var r=new Rect(bar.X+6+slot*unit,bar.Y+6,unit,unit);r.Inflate(-2,-2);
-    bool active=i==tool||i==9||i==12&&(tool==13||tool==15);
+    bool active=i==tool||i==9;
     if(i==6||i==7||i==11)using(var line=new Pen(Color.FromArgb(224,227,238)))g.DrawLine(line,r.Left-2,r.Top+7,r.Left-2,r.Bottom-7);
     if(active||hover==i&&!(i==6&&undo.Count==0))Round(g,i==9?accent:Color.FromArgb(235,236,255),r,14);
-    if(i==14){
+    if(i==13){
+     int w=unit/2,h=unit/3;
+     Round(g,active?accent:Color.FromArgb(33,38,53),new Rect(r.X+(r.Width-w)/2,r.Y+(r.Height-h)/2,w,h),4);
+    }else if(i==15){
+     var state=g.Save();
+     g.TranslateTransform(r.X+r.Width/2f,r.Y+r.Height/2f);
+     g.RotateTransform(45);
+     g.ScaleTransform(unit/35f,unit/35f);
+     Color color=active?accent:Color.FromArgb(43,49,69);
+     using(var pen=new Pen(color,1.6f){StartCap=LineCap.Round,EndCap=LineCap.Round}){
+      g.DrawLines(pen,new[]{new Point(-2,-3),new Point(-2,5),new Point(0,8),new Point(2,5),new Point(2,-3)});
+      g.DrawLine(pen,-4,-3,4,-3);
+      pen.Width=5;g.DrawLine(pen,0,-8,0,-5);
+     }
+     g.Restore(state);
+    }else if(i==14){
      using(var pen=new Pen(active?accent:Color.FromArgb(43,49,69),2))
      using(var cap=new AdjustableArrowCap(4,4)){
       pen.CustomEndCap=cap;g.DrawLine(pen,r.Left+unit/4,r.Bottom-unit/4,r.Right-unit/4,r.Top+unit/4);
@@ -494,6 +509,13 @@ partial class Canvas:Form {
    Tests.Assert(c.ink==swatches[4]&&!c.palette,"quick palette");
    c.ink=swatches[0];
    Tests.Assert(c.Hit(new Point(c.Bar.X+10+2*c.unit,c.Bar.Y+12))==14,"arrow button");
+   foreach(int id in new[]{13,15,14}){
+    int x=c.Bar.X+6+Array.IndexOf(order,id)*c.unit+c.unit/2;
+    var click=new MouseEventArgs(MouseButtons.Left,1,x,c.Bar.Y+6+c.unit/2,0);
+    c.OnMouseMove(click);c.OnMouseDown(click);c.OnMouseUp(click);
+    Tests.Assert(c.tool==id&&c.hover==id&&order.Count(t=>t==id)==1,"toolbar "+labels[id]);
+   }
+   c.hover=-1;
    foreach(int i in new[]{0,1,2,3,13,14}){
     c.ActionAt(i);
     if(i==2){
