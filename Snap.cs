@@ -298,6 +298,10 @@ partial class Canvas:Form {
   return new Point(p.X-area.X,p.Y-area.Y);
  }
  void Remember(){
+  var edit=new Edit{Tool=tool,Ink=ink,Start=Local(anchor)};
+  if(tool==0)edit.Stroke=new List<Point>{edit.Start};
+  if(tool==3)edit.Cells=new HashSet<Point>();
+  edits.Add(edit);
   generation++;undo.Push((Bitmap)work.Clone());
   if(undo.Count>Math.Min(15,120000000L/(4L*work.Width*work.Height)+1)){
    var all=undo.ToArray();all.Last().Dispose();undo=new Stack<Bitmap>(all.Take(all.Length-1).Reverse());
@@ -308,8 +312,8 @@ partial class Canvas:Form {
   if(input==null)return;
   if(input.Text.Length>0){
    Remember();
-   using(var g=Graphics.FromImage(work))using(var brush=new SolidBrush(ink))
-    g.DrawString(input.Text,input.Font,brush,Local(input.Location));
+   current.Text=input.Text;current.Start=Local(input.Location);
+   using(var g=Graphics.FromImage(work))current.Render(g);
   }
   input.Dispose();input=null;Invalidate();
  }
@@ -371,7 +375,9 @@ partial class Canvas:Form {
     work.Dispose();work=source.Clone(area,PixelFormat.Format32bppArgb);
    }
   }
-  else if(tool==4&&reader!=null)to=reader.At(Local(p));  else if(tool==0){
+  else if(tool==4&&reader!=null)to=reader.At(Local(p));
+  else if(tool==0){
+   current.Stroke.Add(Local(p));
    using(var g=Graphics.FromImage(work))using(var pen=new Pen(ink,4){StartCap=LineCap.Round,EndCap=LineCap.Round}){
     g.SmoothingMode=SmoothingMode.AntiAlias;g.DrawLine(pen,Local(prev),Local(p));
    }
@@ -382,7 +388,7 @@ partial class Canvas:Form {
    for(int j=0;j<=n;j++){
     int x=(a.X+(b.X-a.X)*j/n)/12*12,y=(a.Y+(b.Y-a.Y)*j/n)/12*12;
     for(int u=x-12;u<=x+12;u+=12)for(int v=y-12;v<=y+12;v+=12)
-     if(u>=0&&v>=0&&u<work.Width&&v<work.Height){
+     if(u>=0&&v>=0&&u<work.Width&&v<work.Height&&current.Cells.Add(new Point(u,v))){
       using(var brush=new SolidBrush(undo.Peek().GetPixel(u,v)))g.FillRectangle(brush,u,v,12,12);
      }
    }
@@ -398,7 +404,8 @@ partial class Canvas:Form {
    if(area.Width<4||area.Height<4)area=Rect.Empty;
    else {work=source.Clone(area,PixelFormat.Format32bppArgb);controlsVisible=true;ActionAt(4);}
   }else if(tool==1||tool==13||tool==14){
-   using(var g=Graphics.FromImage(work))Mark(g,Local(anchor),Local(prev));
+   current.End=Local(prev);
+   using(var g=Graphics.FromImage(work))current.Render(g);
   }
   Invalidate();
  }
@@ -422,6 +429,7 @@ partial class Canvas:Form {
    }else if(i==5){
     palette=!palette;
    }else if(i==6&&undo.Count>0){
+    edits.RemoveAt(edits.Count-1);
     generation++;reader=null;work.Dispose();work=undo.Pop();status="";
     if(tool==4||tool==15)tool=0;
    }else if(i==7){
@@ -527,7 +535,12 @@ partial class Canvas:Form {
     }
     else drag(400,200);
     Tests.Assert(c.undo.Count==1 && Tests.Hash(c.work)!=Tests.Hash(c.undo.Peek()),"edit "+i);
-    var hash=Tests.Hash(c.undo.Peek());c.ActionAt(6);Tests.Assert(hash==Tests.Hash(c.work),"undo");
+    var testFrame=new byte[c.work.Width*c.work.Height*4];
+    for(int k=0;k<testFrame.Length;k++)testFrame[k]=(byte)(k%251);
+    var beforeEdit=(byte[])testFrame.Clone();
+    c.BuildOverlay().Apply(testFrame);
+    Tests.Assert(!testFrame.SequenceEqual(beforeEdit),"video edit "+i);
+    var hash=Tests.Hash(c.undo.Peek());c.ActionAt(6);Tests.Assert(hash==Tests.Hash(c.work)&&c.BuildOverlay()==null,"undo");
    }
    Tests.Assert(Wrap("~~~",true).Contains("~~~~text"),"AI prompt fence");c.reader=new Reader();c.reader.Add("secret",new Rect(10,10,72,20));
    c.tool=4;
@@ -595,7 +608,8 @@ class Tests{
      g.DrawString("LumaSnap 2026",new Font("Segoe UI",36),Brushes.MidnightBlue,115,110);
      g.DrawString("截图测试   /   Hello World",new Font("Microsoft YaHei UI",20),Brushes.SlateGray,115,232);
     }
-    Task.Run(()=>Recording.Test()).GetAwaiter().GetResult();Host.CheckKeys();Recording.CheckCapture();Canvas.Check(b);
+    var overlay=Canvas.TestOverlay();
+    Task.Run(()=>Recording.Test(overlay)).GetAwaiter().GetResult();Host.CheckKeys();Recording.CheckCapture();Canvas.Check(b);
     var r=new Reader();Task.Run(()=>r.Read(b)).GetAwaiter().GetResult();
     Assert(r.Content.Contains("2026")&&r.Content.Length==r.Boxes.Count,"OCR "+r.Content);
     Assert(r.At(new Point(110,140))==0&&r.At(new Point(680,250))==r.Content.Length,"text range");

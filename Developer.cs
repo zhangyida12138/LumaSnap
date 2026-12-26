@@ -7,7 +7,7 @@ using System.Threading.Tasks;
 partial class Canvas {
  ContextMenuStrip extraMenu;
  Action<string> copyExport=Clipboard.SetText;
- public Action<Rectangle> Record;
+ public Action<Rectangle,VideoOverlay> Record;
  static string Wrap(string text,bool ai){
   string fence="~~~";
   while(text.Contains(fence))fence+="~";
@@ -84,6 +84,9 @@ partial class Canvas {
   }
  }
  void Mark(Graphics g,Point a,Point b){
+  DrawMark(g,a,b,tool,ink);
+ }
+ static void DrawMark(Graphics g,Point a,Point b,int tool,Color ink){
   if(tool==13){g.FillRectangle(Brushes.Black,BoundsOf(a,b));return;}
   using(var pen=new Pen(ink,3)){
    if(tool==1)g.DrawRectangle(pen,BoundsOf(a,b));
@@ -97,8 +100,10 @@ partial class Canvas {
   if(area.Width<64||area.Height<64||area.Width>3840||area.Height>2160){
    status="范围需在 64 × 64 至 3840 × 2160 之间";Invalidate();return;
   }
-  if(MessageBox.Show(this,"将录制选区内的实时画面（无声）。截图标注和遮挡不会应用到视频。\n\n单击托盘图标停止，保存到“视频 / LumaSnap”。","开始录屏",MessageBoxButtons.OKCancel,MessageBoxIcon.Information)!=DialogResult.OK)return;
+  string notice=edits.Count==0?"":"\n标注与遮挡将固定在选区内，不跟随窗口或滚动内容。敏感信息请用实心遮挡。";
+  if(MessageBox.Show(this,"将录制选区内的实时画面（无声）。"+notice+"\n\n单击托盘图标停止，保存到“视频 / LumaSnap”。","开始录屏",MessageBoxButtons.OKCancel,MessageBoxIcon.Information)!=DialogResult.OK)return;
   var r=new Rectangle(PointToScreen(area.Location),area.Size);
-  Close();Record(r);
+  var overlay=BuildOverlay();
+  Close();Record(r,overlay);
  }
 }

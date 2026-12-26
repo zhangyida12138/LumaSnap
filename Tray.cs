@@ -34,9 +34,9 @@ partial class Host {
   if(active==null)return;
   active.Stop();stop.Enabled=false;tray.Text="LumaSnap · 正在保存";
  }
- async void BeginVideo(Rectangle region){
+ async void BeginVideo(Rectangle region,VideoOverlay overlay){
   if(active!=null)return;
-  try{active=new Recording(region,fps);Directory.CreateDirectory(videos);}
+  try{active=new Recording(region,fps,overlay);Directory.CreateDirectory(videos);}
   catch(Exception ex){active=null;MessageBox.Show(ex.Message);return;}
   var file=Path.Combine(videos,"LumaSnap-"+DateTime.Now.ToString("yyyyMMdd-HHmmss-fff")+".mp4");
   bool bound=RegisterHotKey(Handle,42,6|0x4000,(int)Keys.R);
