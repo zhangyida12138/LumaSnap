@@ -181,9 +181,12 @@ partial class Canvas:Form {
    var menu=ContextMenuStrip=new ContextMenuStrip();
    menu.Items.Add("选取文字",null,delegate{ActionAt(4);});
    menu.Items.Add("移动贴图",null,delegate{tool=-1;status="";Invalidate();});
+   menu.Items.Add("放大     Ctrl++",null,delegate{ResizePin(zoom*1.15,CenterPoint);});
+   menu.Items.Add("缩小     Ctrl+-",null,delegate{ResizePin(zoom/1.15,CenterPoint);});
+   menu.Items.Add("原始尺寸     Ctrl+0",null,delegate{ResizePin(1,CenterPoint);});
    menu.Items.Add("复制图片",null,delegate{ActionAt(9);});
    menu.Items.Add("保存",null,delegate{ActionAt(8);});
-   menu.Items.Add("关闭",null,delegate{Close();});
+   menu.Items.Add("关闭     Backspace",null,delegate{BeginInvoke((MethodInvoker)Close);});
   }
  }
  Rect Bar {
@@ -207,18 +210,18 @@ partial class Canvas:Form {
  }
  protected override void OnPaint(PaintEventArgs e){
   var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
-  g.DrawImageUnscaled(source,0,0);
+  if(pin)PaintPin(g);else g.DrawImageUnscaled(source,0,0);
   if(!pin){
    using(var shade=new SolidBrush(Color.FromArgb(105,10,15,30))){
     g.ExcludeClip(area);g.FillRectangle(shade,ClientRectangle);g.ResetClip();
    }
   }
-  if(work!=null)g.DrawImageUnscaled(work,area.Location);
+  if(!pin&&work!=null)g.DrawImageUnscaled(work,area.Location);
   if(dragging&&(tool==1||tool==13||tool==14)&&work!=null)Mark(g,anchor,prev);
   if(tool==4&&reader!=null){
    using(var blue=new SolidBrush(Color.FromArgb(110,60,130,255)))
     for(int i=Math.Min(from,to);i<Math.Max(from,to);i++){
-     Rect r=reader.Boxes[i];r.Offset(area.Location);g.FillRectangle(blue,r);
+     g.FillRectangle(blue,DisplayBox(reader.Boxes[i]));
     }
   }
   if(!pin&&Glow&&!area.IsEmpty)Halo.PaintRing(g,area);
@@ -271,10 +274,14 @@ partial class Canvas:Form {
     TextRenderer.DrawText(g,msg,f,badge,Color.White,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
    }
   }
+  PaintControls(g);
   if(palette)PaintPalette(g);
  }
  static Rect BoundsOf(Point a,Point b){return Rect.FromLTRB(Math.Min(a.X,b.X),Math.Min(a.Y,b.Y),Math.Max(a.X,b.X),Math.Max(a.Y,b.Y));}
- Point Local(Point p){return new Point(p.X-area.X,p.Y-area.Y);}
+ Point Local(Point p){
+  if(pin)return new Point((int)(p.X*(double)work.Width/Width),(int)(p.Y*(double)work.Height/Height));
+  return new Point(p.X-area.X,p.Y-area.Y);
+ }
  void Remember(){
   generation++;undo.Push((Bitmap)work.Clone());
   if(undo.Count>Math.Min(15,120000000L/(4L*work.Width*work.Height)+1)){
@@ -296,6 +303,9 @@ partial class Canvas:Form {
  protected override void OnMouseDown(MouseEventArgs e){
   if(dragging)return;
   if(e.Button!=MouseButtons.Left){if(!pin)Close();return;}
+  if(pin){Activate();controlsVisible=true;Invalidate();}
+  if(CloseBox.Contains(e.Location)&&Swatch(e.Location)<0){Close();return;}
+  if(Grip.Contains(e.Location)){resizing=Capture=true;return;}
   Commit();
   if(palette){
    int index=Swatch(e.Location);palette=false;Invalidate();
@@ -324,7 +334,15 @@ partial class Canvas:Form {
  }
  protected override void OnMouseMove(MouseEventArgs e){
   Point p=e.Location;
+  if(resizing){
+   double w=work.Width,h=work.Height;
+   ResizePin(((p.X+9)*w+(p.Y+9)*h)/(w*w+h*h),Point.Empty);
+   return;
+  }
   if(!dragging){
+   bool hot=CloseBox.Contains(p);
+   if(hot!=closeHot){closeHot=hot;Invalidate();}
+   if(hot||Grip.Contains(p)){Cursor=hot?Cursors.Hand:Cursors.SizeNWSE;return;}
    int i=Hit(p);
    if(i!=hover){hover=i;tip.SetToolTip(this,i<0?"":labels[i]);Invalidate();}
    Cursor=i>=0||Swatch(p)>=0?Cursors.Hand:CanMove(p)?Cursors.SizeAll:tool==4&&area.Contains(p)?Cursors.IBeam:Cursors.Cross;
@@ -357,12 +375,13 @@ partial class Canvas:Form {
   prev=p;Invalidate();
  }
  protected override void OnMouseUp(MouseEventArgs e){
+  if(resizing){resizing=Capture=false;return;}
   if(!dragging)return;
   OnMouseMove(e);dragging=Capture=false;
   if(moving){moving=false;if(!pin)ActionAt(4);return;}
   if(work==null){
    if(area.Width<4||area.Height<4)area=Rect.Empty;
-   else {work=source.Clone(area,PixelFormat.Format32bppArgb);ActionAt(4);}
+   else {work=source.Clone(area,PixelFormat.Format32bppArgb);controlsVisible=true;ActionAt(4);}
   }else if(tool==1||tool==13||tool==14){
    using(var g=Graphics.FromImage(work))Mark(g,Local(anchor),Local(prev));
   }
@@ -404,6 +423,8 @@ partial class Canvas:Form {
   if(!IsDisposed)Invalidate();
  }
  protected override void OnKeyDown(KeyEventArgs e){
+  if(input==null&&work!=null&&e.KeyData==Keys.Back){e.SuppressKeyPress=true;Close();return;}
+  if(PinKey(e))return;
   if(dragging){if(e.KeyCode==Keys.Escape)Close();return;}
   if(e.KeyCode==Keys.Escape){
    if(palette){palette=false;Invalidate();}
@@ -439,6 +460,7 @@ partial class Canvas:Form {
   if(disposing){
    if(halo!=null){halo.Dispose();halo=null;}
    if(extraMenu!=null)extraMenu.Dispose();
+   if(zoomTimer!=null)zoomTimer.Dispose();
    tip.Dispose();source.Dispose();if(work!=null&&work!=source)work.Dispose();
    foreach(var b in undo)b.Dispose();
   }
@@ -474,7 +496,13 @@ partial class Canvas:Form {
    Tests.Assert(c.Hit(new Point(c.Bar.X+10+2*c.unit,c.Bar.Y+12))==14,"arrow button");
    foreach(int i in new[]{0,1,2,3,13,14}){
     c.ActionAt(i);
-    if(i==2){c.OnMouseDown(new MouseEventArgs(MouseButtons.Left,1,100,100,0));c.input.Text="Test";c.Commit();}
+    if(i==2){
+     c.OnMouseDown(new MouseEventArgs(MouseButtons.Left,1,100,100,0));
+     c.input.Text="Test";
+     var back=new KeyEventArgs(Keys.Back);c.OnKeyDown(back);
+     Tests.Assert(!c.IsDisposed&&!back.SuppressKeyPress,"Backspace reserved for text input");
+     c.Commit();
+    }
     else drag(400,200);
     Tests.Assert(c.undo.Count==1 && Tests.Hash(c.work)!=Tests.Hash(c.undo.Peek()),"edit "+i);
     var hash=Tests.Hash(c.undo.Peek());c.ActionAt(6);Tests.Assert(hash==Tests.Hash(c.work),"undo");
@@ -507,7 +535,29 @@ partial class Canvas:Form {
    p.OnMouseDown(new MouseEventArgs(MouseButtons.Left,1,30,30,0));
    p.OnMouseUp(new MouseEventArgs(MouseButtons.Left,1,50,60,0));
    Tests.Assert(p.Left==before.X+20&&p.Top==before.Y+30,"move pin");
-   p.Close();
+   var original=Tests.Hash(p.work);
+   var pivot=new Point(200,100);
+   var fixedPoint=p.PointToScreen(pivot);
+   p.OnMouseWheel(new MouseEventArgs(MouseButtons.None,0,200,100,120));
+   Tests.Assert(p.Width>740&&p.PointToScreen(new Point(230,115))==fixedPoint,"wheel anchor");
+   p.generation++;p.tool=4;p.reader=new Reader();p.reader.Add("sample",new Rect(100,80,120,30));
+   p.OnMouseDown(new MouseEventArgs(MouseButtons.Left,1,116,110,0));
+   p.OnMouseUp(new MouseEventArgs(MouseButtons.Left,1,251,110,0));
+   Tests.Assert(p.from==0&&p.to==6&&p.DisplayBox(p.reader.Boxes[0]).Left==115,"zoomed OCR selection");
+   p.OnKeyDown(new KeyEventArgs(Keys.Control|Keys.D0));
+   Tests.Assert(p.ClientSize==p.work.Size,"reset zoom");
+   p.OnMouseEnter(EventArgs.Empty);
+   p.OnMouseDown(new MouseEventArgs(MouseButtons.Left,1,731,251,0));
+   p.OnMouseMove(new MouseEventArgs(MouseButtons.Left,1,361,121,0));
+   p.OnMouseUp(new MouseEventArgs(MouseButtons.Left,1,361,121,0));
+   Tests.Assert(p.ClientSize==new Size(370,130)&&Tests.Hash(p.work)==original,"resize grip keeps source");
+   p.OnKeyDown(new KeyEventArgs(Keys.Back));
+   Tests.Assert(p.IsDisposed,"Backspace closes pin");
+   using(var second=new Canvas((Bitmap)b.Clone(),true)){
+    second.Show();second.OnMouseEnter(EventArgs.Empty);
+    second.OnMouseDown(new MouseEventArgs(MouseButtons.Left,1,second.Width-18,18,0));
+    Tests.Assert(second.IsDisposed,"close overlay click");
+   }
   }
  }
 }
