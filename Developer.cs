@@ -5,6 +5,8 @@ using System.Windows.Forms;
 using System.Threading.Tasks;
 
 partial class Canvas {
+ ContextMenuStrip extraMenu;
+ Action<string> copyExport=Clipboard.SetText;
  public Action<Rectangle> Record;
  static string Wrap(string text,bool ai){
   string fence="~~~";
@@ -24,21 +26,66 @@ partial class Canvas {
    }
    string text=tool==4&&from!=to?result.Content.Substring(Math.Min(from,to),Math.Abs(to-from)):result.Content;
    if(text.Length==0){status="未识别到文字";Invalidate();return;}
-   Clipboard.SetText(Wrap(text,ai));
+   copyExport(Wrap(text,ai));
    if(!pin)Close();
    else {status="已复制到剪贴板";Invalidate();}
   }catch(Exception ex){if(!IsDisposed){status=ex.Message;Invalidate();}}
  }
- void Extra(){
+ // An export can close the canvas. Let WinForms finish dispatching the menu click first.
+ void QueueExport(bool ai){
+  BeginInvoke((MethodInvoker)delegate{if(!Disposing&&!IsDisposed)ExportText(ai);});
+ }
+ ContextMenuStrip CreateExtraMenu(){
   var menu=new ContextMenuStrip();
-  menu.Items.Add("复制 AI 排错提问     Ctrl+J",null,delegate{ExportText(true);});
-  menu.Items.Add("复制 Markdown 代码块     Ctrl+M",null,delegate{ExportText(false);});
+  menu.Items.Add("复制 AI 排错提问     Ctrl+J",null,delegate{QueueExport(true);});
+  menu.Items.Add("复制 Markdown 代码块     Ctrl+M",null,delegate{QueueExport(false);});
   menu.Items.Add(new ToolStripSeparator());
   menu.Items.Add("实心遮挡     B",null,delegate{ActionAt(13);});
   menu.Items.Add("箭头     A",null,delegate{ActionAt(14);});
   menu.Items.Add("取色复制 HEX     I",null,delegate{ActionAt(15);});
-  menu.Closed+=delegate{menu.Dispose();};
-  menu.Show(this,new Point(Bar.Right-100,Bar.Bottom));
+  return menu;
+ }
+ void Extra(){
+  if(extraMenu==null)extraMenu=CreateExtraMenu();
+  extraMenu.Show(this,new Point(Bar.Right-100,Bar.Bottom));
+ }
+ [System.Runtime.InteropServices.DllImport("user32.dll")]
+ static extern IntPtr SendMessage(IntPtr hwnd,int message,IntPtr keys,IntPtr point);
+ public static void CheckExtra(Bitmap image){
+  foreach(bool ai in new[]{true,false}){
+   foreach(bool mouse in new[]{true,false}){
+   using(var c=new Canvas((Bitmap)image.Clone(),false)){
+    c.area=new Rectangle(50,50,700,260);
+    c.work=image.Clone(c.area,image.PixelFormat);
+    c.reader=new Reader();
+    c.reader.Add("sample",new Rectangle(10,10,60,20));
+    string copied=null;
+    c.copyExport=value=>copied=value;
+    c.Show();
+    c.ActionAt(12);
+    var menu=c.extraMenu;
+    menu.Close();
+    foreach(int index in new[]{3,4,5,ai?0:1}){
+     c.ActionAt(12);
+     Tests.Assert(menu==c.extraMenu&&menu.Visible&&!menu.IsDisposed,"reopen menu "+index);
+     if(mouse){
+      var r=menu.Items[index].Bounds;
+      var point=(IntPtr)(((r.Y+r.Height/2)<<16)|(r.X+r.Width/2));
+      SendMessage(menu.Handle,0x200,IntPtr.Zero,point);
+      SendMessage(menu.Handle,0x201,(IntPtr)1,point);
+      SendMessage(menu.Handle,0x202,IntPtr.Zero,point);
+     }else{
+      menu.Items[index].Select();
+      var enter=Message.Create(menu.Handle,0x100,(IntPtr)Keys.Enter,IntPtr.Zero);
+      menu.PreProcessMessage(ref enter);
+     }
+     Application.DoEvents();
+     Tests.Assert(!menu.Visible&&(index<2?copied==Wrap("sample",ai)&&c.IsDisposed&&menu.IsDisposed:
+      c.tool==index+10&&!menu.IsDisposed),(mouse?"click ":"enter ")+index);
+    }
+   }
+   }
+  }
  }
  void Mark(Graphics g,Point a,Point b){
   if(tool==13){g.FillRectangle(Brushes.Black,BoundsOf(a,b));return;}

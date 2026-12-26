@@ -438,12 +438,14 @@ partial class Canvas:Form {
  protected override void Dispose(bool disposing){
   if(disposing){
    if(halo!=null){halo.Dispose();halo=null;}
+   if(extraMenu!=null)extraMenu.Dispose();
    tip.Dispose();source.Dispose();if(work!=null&&work!=source)work.Dispose();
    foreach(var b in undo)b.Dispose();
   }
   base.Dispose(disposing);
  }
  public static void Check(Bitmap b){
+  CheckExtra(b);
   using(var c=new Canvas((Bitmap)b.Clone(),false)){
    Action<int,int> drag=(x,y)=>{
     c.OnMouseDown(new MouseEventArgs(MouseButtons.Left,1,100,100,0));
