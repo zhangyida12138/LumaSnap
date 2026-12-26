@@ -101,7 +101,7 @@ partial class Canvas {
    status="范围需在 64 × 64 至 3840 × 2160 之间";Invalidate();return;
   }
   string notice=edits.Count==0?"":"\n标注与遮挡将固定在选区内，不跟随窗口或滚动内容。敏感信息请用实心遮挡。";
-  if(MessageBox.Show(this,"将录制选区内的实时画面（无声）。"+notice+"\n\n单击托盘图标停止，保存到“视频 / LumaSnap”。","开始录屏",MessageBoxButtons.OKCancel,MessageBoxIcon.Information)!=DialogResult.OK)return;
+  if(!videoMode&&MessageBox.Show(this,"将录制选区内的实时画面（无声）。"+notice+"\n\n点击顶部停止按钮或按截图快捷键停止，保存到“视频 / LumaSnap”。","开始录屏",MessageBoxButtons.OKCancel,MessageBoxIcon.Information)!=DialogResult.OK)return;
   var r=new Rectangle(PointToScreen(area.Location),area.Size);
   var overlay=BuildOverlay();
   Close();Record(r,overlay);

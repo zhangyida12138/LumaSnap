@@ -110,6 +110,12 @@ internal sealed class Recording {
     matched=frame.GetPixel(20,20).B>160&&frame.GetPixel(20,20).R<30&&frame.GetPixel(280,150).B>160;
    }
    Tests.Assert(matched,"live capture of test panel");
+   RecordingBar.CheckStop(region,delegate{
+    rec.Capture(g,1);
+    int clear=0;
+    for(int x=115;x<205;x++)if(frame.GetPixel(x,30).B>160&&frame.GetPixel(x,30).R<30)clear++;
+    Tests.Assert(clear>=80,"control bar absent from capture");
+   });
   }
  }
  public static async Task Test(VideoOverlay overlay){

@@ -143,7 +143,9 @@ partial class Host:Form {
   try{
    var b=new Bitmap(r.Width,r.Height);
    using(var g=Graphics.FromImage(b))g.CopyFromScreen(r.Location,Point.Empty,r.Size);
-   editor=new Canvas(b,false){Location=r.Location,Record=BeginVideo};
+   var screen=Screen.FromPoint(Cursor.Position).Bounds;
+   editor=new Canvas(b,false){Location=r.Location,Record=(region,layer)=>BeginVideo(region,layer,screen)};
+   editor.SetTabScreen(screen);
    editor.Show();editor.Activate();
   }catch(Exception ex){MessageBox.Show(ex.Message);}
  }
@@ -194,7 +196,9 @@ partial class Canvas:Form {
    int w=unit*order.Length+12,h=unit+12;
    int y=area.Bottom+10;
    if(y+h>Height)y=area.Top>=h+10?area.Top-h-10:Height-h-6;
-   return new Rect(Math.Max(0,Math.Min(Width-w-4,area.Right-w)),y,w,h);
+   var bar=new Rect(Math.Max(0,Math.Min(Width-w-4,area.Right-w)),y,w,h);
+   if(bar.IntersectsWith(Tabs))bar.Y=Math.Min(Height-h-6,Tabs.Bottom+8);
+   return bar;
   }
  }
  int Hit(Point p){
@@ -279,17 +283,20 @@ partial class Canvas:Form {
    }
   }
   string msg=pin&&tool==4?"":status;
-  if(msg==""&&!pin)msg=area.IsEmpty?"拖动选择区域   ·   Esc 退出":area.Width+" × "+area.Height;
+  if(msg==""&&!pin)msg=area.IsEmpty?(videoMode?"拖动选择录屏范围   ·   Esc 退出":"拖动选择区域   ·   Esc 退出"):area.Width+" × "+area.Height;
   if(msg!=""){
    using(var f=new Font("Microsoft YaHei UI",13,GraphicsUnit.Pixel)){
     var size=TextRenderer.MeasureText(msg,f);
-    Rect badge=new Rect(Math.Max(0,Math.Min(Width-size.Width-20,area.IsEmpty?Width/2-size.Width/2:area.X)),area.IsEmpty?50:Math.Max(0,area.Y-36),size.Width+18,28);
+    Rect badge=new Rect(Math.Max(0,Math.Min(Width-size.Width-20,area.IsEmpty?Tabs.Left+TabWidth-size.Width/2:area.X)),area.IsEmpty?Tabs.Bottom+9:Math.Max(0,area.Y-36),size.Width+18,28);
     if(!pin&&work!=null&&badge.IntersectsWith(Bar))badge.Y=Math.Max(0,Bar.Y-34);
-    Round(g,Color.FromArgb(232,27,32,53),badge,14);
-    TextRenderer.DrawText(g,msg,f,badge,Color.White,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
+    if(pin||!badge.IntersectsWith(Tabs)||dragging){
+     Round(g,Color.FromArgb(232,27,32,53),badge,14);
+     TextRenderer.DrawText(g,msg,f,badge,Color.White,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
+    }
    }
   }
   PaintControls(g);
+  PaintTabs(g);
   if(palette)PaintPalette(g);
  }
  static Rect BoundsOf(Point a,Point b){return Rect.FromLTRB(Math.Min(a.X,b.X),Math.Min(a.Y,b.Y),Math.Max(a.X,b.X),Math.Max(a.Y,b.Y));}
@@ -323,6 +330,13 @@ partial class Canvas:Form {
   if(dragging)return;
   if(e.Button!=MouseButtons.Left){if(!pin)Close();return;}
   if(pin){Activate();controlsVisible=true;Invalidate();}
+  int tab=TabAt(e.Location);
+  if(tab>=0){
+   Commit();
+   if(tab<2)SwitchMode(tab==1);
+   else if(work!=null)ActionAt(11);
+   return;
+  }
   if(CloseBox.Contains(e.Location)&&Swatch(e.Location)<0){Close();return;}
   if(Grip.Contains(e.Location)){resizing=Capture=true;return;}
   Commit();
@@ -359,6 +373,9 @@ partial class Canvas:Form {
    return;
   }
   if(!dragging){
+   int tab=TabAt(p);
+   if(tab!=tabHover){tabHover=tab;tip.SetToolTip(this,"");hover=-1;Invalidate();}
+   if(tab>=0){Cursor=tab==2&&work==null?Cursors.Default:Cursors.Hand;return;}
    bool hot=CloseBox.Contains(p);
    if(hot!=closeHot){closeHot=hot;Invalidate();}
    if(hot||Grip.Contains(p)){Cursor=hot?Cursors.Hand:Cursors.SizeNWSE;return;}
@@ -469,7 +486,7 @@ partial class Canvas:Form {
   }
   if(e.Control&&e.KeyCode==Keys.Z&&!pin)ActionAt(6);
   if(e.Control&&e.KeyCode==Keys.S)ActionAt(8);
-  if(e.KeyCode==Keys.Enter)ActionAt(9);
+  if(e.KeyCode==Keys.Enter){ActionAt(videoMode?11:9);return;}
   if(tool==4&&reader!=null){
    if(e.Control&&e.KeyCode==Keys.A){from=0;to=reader.Content.Length;Invalidate();}
    if(e.Control&&e.KeyCode==Keys.C&&from!=to){
@@ -490,6 +507,7 @@ partial class Canvas:Form {
   base.Dispose(disposing);
  }
  public static void Check(Bitmap b){
+  CheckTabs();
   CheckExtra(b);
   using(var c=new Canvas((Bitmap)b.Clone(),false)){
    Action<int,int> drag=(x,y)=>{
@@ -556,6 +574,7 @@ partial class Canvas:Form {
    c.ActionAt(14);
    c.OnMouseDown(new MouseEventArgs(MouseButtons.Left,1,685,110,0));
    c.OnMouseUp(new MouseEventArgs(MouseButtons.Left,1,575,157,0));
+   c.SwitchMode(true);
    c.ActionAt(5);
    using(var preview=new Bitmap(b.Width,b.Height)){c.DrawToBitmap(preview,c.ClientRectangle);preview.Save("preview.png");}
    c.palette=false;c.ActionAt(7);
