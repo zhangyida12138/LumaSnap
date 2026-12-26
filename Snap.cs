@@ -16,6 +16,7 @@ using Point=System.Drawing.Point;
 
 class Reader {
  public string Content="";
+ public List<Point> Words=new List<Point>();
  public List<Rect> Boxes=new List<Rect>();
  public async Task Read(Bitmap b){
   var engine=OcrEngine.TryCreateFromUserProfileLanguages();
@@ -32,6 +33,7 @@ class Reader {
       foreach(var word in line.Words){
        var r=word.BoundingRect;
        if(last.Length>0 && word.Text.Length>0 && last.Last()<256 && word.Text[0]<256) Add(" ",Rect.Empty);
+       Words.Add(new Point(Content.Length,Content.Length+word.Text.Length));
        Add(word.Text,new Rect((int)r.X,(int)r.Y,(int)r.Width,(int)r.Height));
        last=word.Text;
       }
@@ -108,7 +110,7 @@ partial class Host:Form {
   }
   var m=tray.ContextMenuStrip=new ContextMenuStrip();
   start=m.Items.Add("区域截图",null,async delegate{await Task.Delay(220);Shoot();});
-  SetupVideo(m);m.Items.Add("设置快捷键…",null,delegate{Settings();});
+  SetupVideo(m);Canvas.ConfigureGlow(m);m.Items.Add("设置快捷键…",null,delegate{Settings();});
   m.Items.Add("退出",null,delegate{if(active!=null){exitAfter=true;StopVideo();}else Application.ExitThread();});
   tray.MouseClick+=(s,e)=>{if(e.Button==MouseButtons.Left)Shoot();};
   tray.Visible=true;
@@ -163,7 +165,7 @@ partial class Canvas:Form {
  Stack<Bitmap> undo=new Stack<Bitmap>();
  Color ink=Color.FromArgb(255,65,89);
  Color accent=Color.FromArgb(98,94,250);
- static string[] labels={"画笔","矩形","文字","马赛克","选字","颜色","撤销","贴图","保存","复制","取消","录屏 · R","更多工具"};
+ static string[] labels={"画笔","矩形","文字","马赛克","选字","颜色","撤销","贴图","保存","复制","取消","录屏 · R","更多工具","遮挡","箭头 · A"};
  static string[] icons={"\uE70F","\uE739","\uE8D2","\uE80A","\uE8C1","","\uE7A7","\uE718","\uE74E","\uE8C8","\uE711","\uE714","\uE712"};
  ToolTip tip=new ToolTip();
  int unit;
@@ -173,7 +175,7 @@ partial class Canvas:Form {
   StartPosition=FormStartPosition.Manual;ClientSize=b.Size;
   TopMost=true;ShowInTaskbar=false;KeyPreview=true;DoubleBuffered=true;
   Cursor=pin?Cursors.SizeAll:Cursors.Cross;
-  using(var g=CreateGraphics())unit=Math.Min(Math.Max(34,(int)(40*g.DpiX/96)),Math.Max(1,b.Width/14));
+  using(var g=CreateGraphics())unit=Math.Min(Math.Max(34,(int)(40*g.DpiX/96)),Math.Max(1,b.Width/15));
   if(pin){
    area=ClientRectangle;work=b;
    var menu=ContextMenuStrip=new ContextMenuStrip();
@@ -186,7 +188,7 @@ partial class Canvas:Form {
  }
  Rect Bar {
   get{
-   int w=unit*labels.Length+12,h=unit+12;
+   int w=unit*order.Length+12,h=unit+12;
    int y=area.Bottom+10;
    if(y+h>Height)y=area.Top>=h+10?area.Top-h-10:Height-h-6;
    return new Rect(Math.Max(0,Math.Min(Width-w-4,area.Right-w)),y,w,h);
@@ -194,7 +196,7 @@ partial class Canvas:Form {
  }
  int Hit(Point p){
   if(pin||work==null||!Bar.Contains(p))return -1;
-  return Math.Min(labels.Length-1,Math.Max(0,(p.X-Bar.X-6)/unit));
+  return order[Math.Min(order.Length-1,Math.Max(0,(p.X-Bar.X-6)/unit))];
  }
  static void Round(Graphics g,Color color,Rect r,int d){
   using(var path=new GraphicsPath())using(var brush=new SolidBrush(color)){
@@ -219,6 +221,7 @@ partial class Canvas:Form {
      Rect r=reader.Boxes[i];r.Offset(area.Location);g.FillRectangle(blue,r);
     }
   }
+  if(!pin&&Glow&&!area.IsEmpty)Halo.PaintRing(g,area);
   if(!pin&&!area.IsEmpty)using(var pen=new Pen(accent,2))g.DrawRectangle(pen,area);
   if(!pin&&work!=null){
    Rect bar=Bar;
@@ -226,12 +229,17 @@ partial class Canvas:Form {
     Round(g,Color.FromArgb(8,9,13,36),new Rect(bar.X-k,bar.Y+2-k,bar.Width+2*k,bar.Height+2*k),24+2*k);
    Round(g,Color.White,bar,24);
    using(var font=new Font("Segoe MDL2 Assets",unit*.44f,GraphicsUnit.Pixel))
-   for(int i=0;i<labels.Length;i++){
-    var r=new Rect(bar.X+6+i*unit,bar.Y+6,unit,unit);r.Inflate(-2,-2);
-    bool active=i==tool||i==9||i==12&&tool>=13;
+   for(int slot=0;slot<order.Length;slot++){ int i=order[slot];
+    var r=new Rect(bar.X+6+slot*unit,bar.Y+6,unit,unit);r.Inflate(-2,-2);
+    bool active=i==tool||i==9||i==12&&(tool==13||tool==15);
     if(i==6||i==7||i==11)using(var line=new Pen(Color.FromArgb(224,227,238)))g.DrawLine(line,r.Left-2,r.Top+7,r.Left-2,r.Bottom-7);
     if(active||hover==i&&!(i==6&&undo.Count==0))Round(g,i==9?accent:Color.FromArgb(235,236,255),r,14);
-    if(i==3){
+    if(i==14){
+     using(var pen=new Pen(active?accent:Color.FromArgb(43,49,69),2))
+     using(var cap=new AdjustableArrowCap(4,4)){
+      pen.CustomEndCap=cap;g.DrawLine(pen,r.Left+unit/4,r.Bottom-unit/4,r.Right-unit/4,r.Top+unit/4);
+     }
+    }else if(i==3){
      int cell=unit/6;
      for(int x=0;x<3;x++)for(int y=0;y<3;y++)
       using(var pixel=new SolidBrush((x+y)%2==0?(active?accent:Color.FromArgb(51,59,81)):Color.FromArgb(180,188,210)))
@@ -244,11 +252,15 @@ partial class Canvas:Form {
        g.DrawLines(pen,new[]{new Point(cx+x*d,cy+y*d/2),new Point(cx+x*d,cy+y*d),new Point(cx+x*d/2,cy+y*d)});
      using(var f=new Font("Microsoft YaHei UI",unit*.34f,GraphicsUnit.Pixel))
       TextRenderer.DrawText(g,"文",f,r,color,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding);
-    }else if(i==5){using(var brush=new SolidBrush(ink))g.FillEllipse(brush,r.X+r.Width/4,r.Y+r.Height/4,r.Width/2,r.Height/2);}
+    }else if(i==5){
+     var dot=new Rect(r.X+r.Width/4,r.Y+r.Height/4,r.Width/2,r.Height/2);
+     using(var brush=new SolidBrush(ink))g.FillEllipse(brush,dot);
+     if(ink==Color.White)g.DrawEllipse(Pens.LightGray,dot);
+    }
     else TextRenderer.DrawText(g,icons[i],font,r,i==6&&undo.Count==0?Color.Silver:i==9?Color.White:active?accent:Color.FromArgb(43,49,69),TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding);
    }
   }
-  string msg=status;
+  string msg=pin&&tool==4?"":status;
   if(msg==""&&!pin)msg=area.IsEmpty?"拖动选择区域   ·   Esc 退出":area.Width+" × "+area.Height;
   if(msg!=""){
    using(var f=new Font("Microsoft YaHei UI",13,GraphicsUnit.Pixel)){
@@ -259,6 +271,7 @@ partial class Canvas:Form {
     TextRenderer.DrawText(g,msg,f,badge,Color.White,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
    }
   }
+  if(palette)PaintPalette(g);
  }
  static Rect BoundsOf(Point a,Point b){return Rect.FromLTRB(Math.Min(a.X,b.X),Math.Min(a.Y,b.Y),Math.Max(a.X,b.X),Math.Max(a.Y,b.Y));}
  Point Local(Point p){return new Point(p.X-area.X,p.Y-area.Y);}
@@ -284,8 +297,18 @@ partial class Canvas:Form {
   if(dragging)return;
   if(e.Button!=MouseButtons.Left){if(!pin)Close();return;}
   Commit();
+  if(palette){
+   int index=Swatch(e.Location);palette=false;Invalidate();
+   if(index>=0){ink=swatches[index];return;}
+   if(Hit(e.Location)==5||Hit(e.Location)<0)return;
+  }
   int i=Hit(e.Location);
   if(i>=0){ActionAt(i);return;}
+  if(CanMove(e.Location)){
+   anchor=prev=e.Location;initial=area.Location;moving=dragging=Capture=true;
+   if(!pin){generation++;reader=null;from=to=0;status="";pending=false;}
+   return;
+  }
   if(work!=null&&!area.Contains(e.Location))return;
   anchor=prev=e.Location;
   if(tool==15){try{var p=Local(anchor);status=String.Format("#{0:X6}",work.GetPixel(p.X,p.Y).ToArgb()&0xffffff);Clipboard.SetText(status);status+=" 已复制";}catch(Exception ex){status=ex.Message;}Invalidate();return;}if(tool==2){
@@ -293,7 +316,8 @@ partial class Canvas:Form {
    Controls.Add(input);input.Focus();return;
   }
   if(tool==4){
-   if(reader==null)return;
+   if(reader==null){pending=dragging=Capture=true;return;}
+   if(e.Clicks>=2){SelectWord(anchor);return;}
    from=to=reader.At(Local(anchor));
   }else if(tool>=0)Remember();
   dragging=Capture=true;
@@ -303,17 +327,18 @@ partial class Canvas:Form {
   if(!dragging){
    int i=Hit(p);
    if(i!=hover){hover=i;tip.SetToolTip(this,i<0?"":labels[i]);Invalidate();}
-   Cursor=i>=0?Cursors.Hand:tool==4?Cursors.IBeam:pin?Cursors.SizeAll:Cursors.Cross;
+   Cursor=i>=0||Swatch(p)>=0?Cursors.Hand:CanMove(p)?Cursors.SizeAll:tool==4&&area.Contains(p)?Cursors.IBeam:Cursors.Cross;
    return;
   }
   if(work==null)area=Rect.Intersect(ClientRectangle,BoundsOf(anchor,p));
-  else if(tool==4)to=reader.At(Local(p));
-  else if(pin)Location=new Point(Left+p.X-anchor.X,Top+p.Y-anchor.Y);
-  else if(tool==-1){
-   area.Location=new Point(Math.Max(0,Math.Min(Width-area.Width,area.X+p.X-prev.X)),Math.Max(0,Math.Min(Height-area.Height,area.Y+p.Y-prev.Y)));
-   generation++;work.Dispose();work=source.Clone(area,PixelFormat.Format32bppArgb);reader=null;
+  else if(moving){
+   if(pin)Location=new Point(Left+p.X-anchor.X,Top+p.Y-anchor.Y);
+   else {
+    area.Location=new Point(Math.Max(0,Math.Min(Width-area.Width,initial.X+p.X-anchor.X)),Math.Max(0,Math.Min(Height-area.Height,initial.Y+p.Y-anchor.Y)));
+    work.Dispose();work=source.Clone(area,PixelFormat.Format32bppArgb);
+   }
   }
-  else if(tool==0){
+  else if(tool==4&&reader!=null)to=reader.At(Local(p));  else if(tool==0){
    using(var g=Graphics.FromImage(work))using(var pen=new Pen(ink,4){StartCap=LineCap.Round,EndCap=LineCap.Round}){
     g.SmoothingMode=SmoothingMode.AntiAlias;g.DrawLine(pen,Local(prev),Local(p));
    }
@@ -334,9 +359,10 @@ partial class Canvas:Form {
  protected override void OnMouseUp(MouseEventArgs e){
   if(!dragging)return;
   OnMouseMove(e);dragging=Capture=false;
+  if(moving){moving=false;if(!pin)ActionAt(4);return;}
   if(work==null){
    if(area.Width<4||area.Height<4)area=Rect.Empty;
-   else work=source.Clone(area,PixelFormat.Format32bppArgb);
+   else {work=source.Clone(area,PixelFormat.Format32bppArgb);ActionAt(4);}
   }else if(tool==1||tool==13||tool==14){
    using(var g=Graphics.FromImage(work))Mark(g,Local(anchor),Local(prev));
   }
@@ -346,8 +372,9 @@ partial class Canvas:Form {
  async void ActionAt(int i){
   Commit();
   try{
+   if(i!=5)palette=false;
    if(i==11){Video();return;}if(i==12){Extra();return;}if(i<=4||i>=13){
-    tool=i;status=i==13?"实心遮挡 · 拖动覆盖敏感信息":i==14?"箭头 · 拖动绘制":i==15?"点击复制 HEX":"";from=to=0;
+    pending=false;tool=i;status=i==13?"实心遮挡 · 拖动覆盖敏感信息":i==14?"箭头 · 拖动绘制":i==15?"点击复制 HEX":"";from=to=0;
     int version=++generation;
     if(i==4){
      status="正在本地识别…";Invalidate();
@@ -355,10 +382,11 @@ partial class Canvas:Form {
      using(var copy=(Bitmap)work.Clone())await Task.Run(()=>result.Read(copy));
      if(IsDisposed||version!=generation||tool!=4)return;
      reader=result;
-     status=result.Content.Length==0?"未识别到文字":pin?"":"拖选文字   ·   Ctrl+C 复制   ·   Ctrl+A 全选";
+     if(pending){from=result.At(Local(anchor));to=result.At(Local(prev));pending=false;}
+     status=pin?"":undo.Count==0?"选区内选字  ·  拖边框移动":"拖选文字  ·  Ctrl+C 复制";
     }
    }else if(i==5){
-    using(var dialog=new ColorDialog{Color=ink,FullOpen=true})if(dialog.ShowDialog(this)==DialogResult.OK)ink=dialog.Color;
+    palette=!palette;
    }else if(i==6&&undo.Count>0){
     generation++;reader=null;work.Dispose();work=undo.Pop();status="";
     if(tool==4||tool==15)tool=0;
@@ -378,8 +406,10 @@ partial class Canvas:Form {
  protected override void OnKeyDown(KeyEventArgs e){
   if(dragging){if(e.KeyCode==Keys.Escape)Close();return;}
   if(e.KeyCode==Keys.Escape){
-   if(input!=null){input.Dispose();input=null;}
-   else if(tool==4){generation++;tool=pin?-1:0;status="";Invalidate();}
+   if(palette){palette=false;Invalidate();}
+   else if(input!=null){input.Dispose();input=null;}
+   else if(tool==4&&from!=to){from=to=0;Invalidate();}
+   else if(pin&&tool==4){generation++;tool=-1;status="";Invalidate();}
    else Close();
    return;
   }
@@ -402,10 +432,12 @@ partial class Canvas:Form {
     try{Clipboard.SetText(reader.Content.Substring(Math.Min(from,to),Math.Abs(to-from)));status=pin?"":"文字已复制";}catch(Exception ex){status=ex.Message;}
     Invalidate();
    }
-  }else if(tool!=4&&e.Control&&e.KeyCode==Keys.C)ActionAt(9);
+  }
+  if(e.Control&&e.KeyCode==Keys.C&&(tool!=4||from==to))ActionAt(9);
  }
  protected override void Dispose(bool disposing){
   if(disposing){
+   if(halo!=null){halo.Dispose();halo=null;}
    tip.Dispose();source.Dispose();if(work!=null&&work!=source)work.Dispose();
    foreach(var b in undo)b.Dispose();
   }
@@ -420,6 +452,24 @@ partial class Canvas:Form {
    c.OnMouseDown(new MouseEventArgs(MouseButtons.Left,1,800,320,0));
    c.OnMouseUp(new MouseEventArgs(MouseButtons.Left,1,60,60,0));
    Tests.Assert(((Rect)c.area).Size==new Size(740,260),"reverse crop");
+   Tests.Assert(c.tool==4,"automatic OCR mode");
+   for(int n=0;n<150&&c.reader==null;n++){Application.DoEvents();System.Threading.Thread.Sleep(20);}
+   Tests.Assert(c.reader!=null&&c.reader.Content.Contains("2026"),"automatic OCR result");
+   c.OnMouseDown(new MouseEventArgs(MouseButtons.Left,1,110,140,0));
+   c.OnMouseUp(new MouseEventArgs(MouseButtons.Left,1,560,140,0));
+   Tests.Assert(c.from!=c.to&&c.area==new Rect(60,60,740,260),"select without moving");
+   c.OnMouseDown(new MouseEventArgs(MouseButtons.Left,2,150,140,0));
+   Tests.Assert(c.to-c.from>1,"double click word");
+   c.OnMouseDown(new MouseEventArgs(MouseButtons.Left,1,60,180,0));
+   c.OnMouseUp(new MouseEventArgs(MouseButtons.Left,1,70,190,0));
+   Tests.Assert(c.area==new Rect(70,70,740,260),"border move");
+   c.OnMouseDown(new MouseEventArgs(MouseButtons.Left,1,70,190,0));
+   c.OnMouseUp(new MouseEventArgs(MouseButtons.Left,1,60,180,0));
+   c.ActionAt(5);
+   c.OnMouseDown(new MouseEventArgs(MouseButtons.Left,1,c.Palette.Left+6+4*c.unit+10,c.Palette.Top+10,0));
+   Tests.Assert(c.ink==swatches[4]&&!c.palette,"quick palette");
+   c.ink=swatches[0];
+   Tests.Assert(c.Hit(new Point(c.Bar.X+10+2*c.unit,c.Bar.Y+12))==14,"arrow button");
    foreach(int i in new[]{0,1,2,3,13,14}){
     c.ActionAt(i);
     if(i==2){c.OnMouseDown(new MouseEventArgs(MouseButtons.Left,1,100,100,0));c.input.Text="Test";c.Commit();}
@@ -438,10 +488,19 @@ partial class Canvas:Form {
    Tests.Assert(c.reader==null,"invalidate OCR on mosaic");
    c.ActionAt(6);
    c.ActionAt(1);drag(560,215);
+   c.ActionAt(14);
+   c.OnMouseDown(new MouseEventArgs(MouseButtons.Left,1,685,110,0));
+   c.OnMouseUp(new MouseEventArgs(MouseButtons.Left,1,575,157,0));
+   c.ActionAt(5);
    using(var preview=new Bitmap(b.Width,b.Height)){c.DrawToBitmap(preview,c.ClientRectangle);preview.Save("preview.png");}
-   c.ActionAt(7);
+   c.palette=false;c.ActionAt(7);
    var p=Application.OpenForms.OfType<Canvas>().First();
    Tests.Assert(p.pin&&p.TopMost&&p.Width==740,"pin");
+   Application.DoEvents();
+   bool savedGlow=Glow;
+   Glow=true;p.UpdateGlow();Tests.Assert(p.halo!=null&&p.halo.Visible,"pin halo");
+   Glow=false;p.UpdateGlow();Tests.Assert(p.halo==null,"disable halo");
+   Glow=savedGlow;p.UpdateGlow();
    var before=p.Location;
    p.OnMouseDown(new MouseEventArgs(MouseButtons.Left,1,30,30,0));
    p.OnMouseUp(new MouseEventArgs(MouseButtons.Left,1,50,60,0));
@@ -456,7 +515,7 @@ class Tests{
  public static void Run(){
   File.WriteAllText("test.log","");
   try{
-   using(var b=new Bitmap(900,440)){
+   using(var b=new Bitmap(900,470)){
     using(var g=Graphics.FromImage(b)){
      g.Clear(Color.WhiteSmoke);g.FillRectangle(Brushes.White,60,60,740,260);
      g.DrawString("LumaSnap 2026",new Font("Segoe UI",36),Brushes.MidnightBlue,115,110);
