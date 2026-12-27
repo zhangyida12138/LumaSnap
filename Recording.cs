@@ -137,7 +137,10 @@ internal sealed class Recording {
    });
    var file=await StorageFile.GetFileFromPathAsync(path);
    var info=await file.Properties.GetVideoPropertiesAsync();
-   if(overlay!=null)await CheckOutput(file);
+   if(overlay!=null){
+    RecordingFile.Check(path);
+    await CheckOutput(file);
+   }
    Tests.Assert(info.Width==(width&~1)&&info.Height==(height&~1)&&info.Duration.TotalSeconds>count/15.0-0.3&&rec.Frames==count,
     "H264 "+info.Width+"x"+info.Height+" "+info.Duration+" CPU ms "+(process.TotalProcessorTime-initial).TotalMilliseconds+" wall ms "+elapsed.ElapsedMilliseconds);
   }finally{if(File.Exists(path))File.Delete(path);}

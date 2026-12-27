@@ -170,7 +170,10 @@ partial class Host:Form {
   start=m.Items.Add("区域截图",null,async delegate{await Task.Delay(220);Shoot();});
   SetupVideo(m);Canvas.ConfigureGlow(m);m.Items.Add("设置快捷键…",null,delegate{Settings();});
   AddLoginOption(m,LoginKey,Application.ExecutablePath);
-  m.Items.Add("退出",null,delegate{if(active!=null){exitAfter=true;StopVideo();}else Application.ExitThread();});
+  m.Items.Add("退出",null,delegate{
+   if(savingCopy){MessageBox.Show("视频正在另存，请完成后再退出。","LumaSnap");return;}
+   if(active!=null){exitAfter=true;StopVideo();}else Application.ExitThread();
+  });
   tray.MouseClick+=(s,e)=>{if(e.Button==MouseButtons.Left)Shoot();};
   tray.Visible=true;
   int n=0;
@@ -198,6 +201,7 @@ partial class Host:Form {
  protected override void WndProc(ref Message m){if(m.Msg==0x312){if(m.WParam.ToInt32()==42)StopVideo();else Shoot();}base.WndProc(ref m);}
  void Shoot(){
   if(active!=null){StopVideo();return;}if(editor!=null&&!editor.IsDisposed)return;
+  if(notice!=null&&!notice.IsDisposed)notice.Close();
   var r=SystemInformation.VirtualScreen;
   try{
    var b=new Bitmap(r.Width,r.Height);
@@ -209,7 +213,7 @@ partial class Host:Form {
   }catch(Exception ex){MessageBox.Show(ex.Message);}
  }
  protected override void Dispose(bool disposing){
-  if(disposing){if(id!=0)UnregisterHotKey(Handle,id);tray.Dispose();}
+  if(disposing){if(notice!=null)notice.Dispose();if(id!=0)UnregisterHotKey(Handle,id);tray.Dispose();}
   base.Dispose(disposing);
  }
 }
@@ -688,6 +692,7 @@ class Tests{
     }
     var overlay=Canvas.TestOverlay();
     Host.CheckLogin();
+    RecordingNotice.Check();
     Task.Run(()=>Recording.Test(overlay)).GetAwaiter().GetResult();Host.CheckKeys();Recording.CheckCapture();Canvas.Check(b);
     var r=new Reader();Task.Run(()=>r.Read(b)).GetAwaiter().GetResult();
     Assert(r.Content.Contains("2026")&&r.Content.Length==r.Boxes.Count,"OCR "+r.Content);
