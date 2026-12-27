@@ -62,7 +62,7 @@ partial class Host:Form {
  [DllImport("user32")] static extern bool RegisterHotKey(IntPtr h,int id,int mods,int key);
  [DllImport("user32")] static extern bool UnregisterHotKey(IntPtr h,int id);
  [DllImport("user32")] static extern bool SetProcessDpiAwarenessContext(IntPtr context);
- [DllImport("user32")] static extern bool DestroyIcon(IntPtr icon);
+ readonly Icon appIcon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
  [STAThread] static void Main(string[] args){
   SetProcessDpiAwarenessContext(new IntPtr(-4));
   Application.EnableVisualStyles();
@@ -158,14 +158,7 @@ partial class Host:Form {
   }
  }
  public Host(bool atLogin){
-  using(var b=new Bitmap(32,32)){
-   using(var g=Graphics.FromImage(b)){
-    g.Clear(Color.FromArgb(81,78,234));
-    g.DrawLines(new Pen(Color.White,4),new[]{new Point(9,6),new Point(9,23),new Point(26,23)});
-    g.FillEllipse(Brushes.Aquamarine,16,6,10,10);
-   }
-   var ptr=b.GetHicon();tray.Icon=(Icon)Icon.FromHandle(ptr).Clone();DestroyIcon(ptr);
-  }
+  tray.Icon=appIcon;
   var m=tray.ContextMenuStrip=new ContextMenuStrip();
   start=m.Items.Add("区域截图",null,async delegate{await Task.Delay(220);Shoot();});
   SetupVideo(m);Canvas.ConfigureGlow(m);m.Items.Add("设置快捷键…",null,delegate{Settings();});
@@ -213,7 +206,7 @@ partial class Host:Form {
   }catch(Exception ex){MessageBox.Show(ex.Message);}
  }
  protected override void Dispose(bool disposing){
-  if(disposing){if(notice!=null)notice.Dispose();if(id!=0)UnregisterHotKey(Handle,id);tray.Dispose();}
+  if(disposing){if(notice!=null)notice.Dispose();if(id!=0)UnregisterHotKey(Handle,id);tray.Dispose();if(appIcon!=null)appIcon.Dispose();}
   base.Dispose(disposing);
  }
 }

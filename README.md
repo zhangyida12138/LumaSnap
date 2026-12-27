@@ -1,3 +1,5 @@
+<img src="icon-preview.png" width="56" alt="LumaSnap">
+
 # LumaSnap
 
 Windows 10/11 轻量截图工具。单文件运行，使用系统 OCR，截图和识别都在本机完成。
