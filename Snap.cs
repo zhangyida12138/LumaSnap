@@ -6,6 +6,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Windows.Forms;
+using Microsoft.Win32;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Windows.Media.Ocr;
@@ -66,10 +67,11 @@ partial class Host:Form {
   SetProcessDpiAwarenessContext(new IntPtr(-4));
   Application.EnableVisualStyles();
   if(args.Contains("--test")){Tests.Run();return;}
+  bool atLogin=args.Contains("--startup");
   bool first;
   using(var mutex=new System.Threading.Mutex(true,"LumaSnap.Tray.v1",out first)){
-   if(!first){MessageBox.Show("LumaSnap 已运行，请查看系统托盘");return;}
-   using(var host=new Host()){Application.Run();}
+   if(!first){if(!atLogin)MessageBox.Show("LumaSnap 已运行，请查看系统托盘");return;}
+   using(var host=new Host(atLogin)){Application.Run();}
   }
  }
  NotifyIcon tray=new NotifyIcon();
@@ -99,7 +101,63 @@ partial class Host:Form {
    UnregisterHotKey(b.Handle,32);
   }
  }
- public Host(){
+ const string LoginKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
+ static string LoginCommand(string exe){return "\""+exe+"\" --startup";}
+ static bool StartsAtLogin(string keyPath,string exe){
+  using(var k=Registry.CurrentUser.OpenSubKey(keyPath)){
+   return k!=null&&string.Equals(k.GetValue("LumaSnap") as string,LoginCommand(exe),StringComparison.OrdinalIgnoreCase);
+  }
+ }
+ static void SetLogin(string keyPath,string exe,bool enabled){
+  using(var k=Registry.CurrentUser.CreateSubKey(keyPath)){
+   if(enabled)k.SetValue("LumaSnap",LoginCommand(exe),RegistryValueKind.String);
+   else k.DeleteValue("LumaSnap",false);
+  }
+ }
+ static void AddLoginOption(ContextMenuStrip menu,string keyPath,string exe){
+  var option=new ToolStripMenuItem("开机自启动");
+  menu.Items.Add(option);
+  Action refresh=delegate{
+   try{
+    option.Checked=StartsAtLogin(keyPath,exe);
+    option.Enabled=true;option.Text="开机自启动";
+   }catch(Exception){
+    option.Enabled=false;option.Text="开机自启动（无法读取）";
+   }
+  };
+  menu.Opening+=delegate{refresh();};
+  option.Click+=delegate{
+   try{
+    bool enable=!option.Checked;
+    SetLogin(keyPath,exe,enable);
+    if(StartsAtLogin(keyPath,exe)!=enable)throw new IOException("设置未保存");
+   }catch(Exception ex){MessageBox.Show("无法更改开机自启动。\n"+ex.Message,"LumaSnap");}
+   refresh();
+  };
+  refresh();
+ }
+ public static void CheckLogin(){
+  string testKey=@"Software\LumaSnap.Tests-"+Guid.NewGuid().ToString("N");
+  string exe=@"C:\程序 测试\LumaSnap.exe";
+  using(var menu=new ContextMenuStrip()){
+   try{
+    AddLoginOption(menu,testKey,exe);
+    var item=(ToolStripMenuItem)menu.Items[0];
+    Tests.Assert(item.Enabled&&!item.Checked,"startup off by default");
+    item.PerformClick();
+    using(var key=Registry.CurrentUser.OpenSubKey(testKey))
+     Tests.Assert(item.Checked&&(string)key.GetValue("LumaSnap")=="\""+exe+"\" --startup","startup enable quoted path");
+    using(var reopened=new ContextMenuStrip()){
+     AddLoginOption(reopened,testKey,exe);
+     var saved=(ToolStripMenuItem)reopened.Items[0];
+     Tests.Assert(saved.Checked,"startup persisted");
+     saved.PerformClick();
+     Tests.Assert(!saved.Checked&&!StartsAtLogin(testKey,exe),"startup disable");
+    }
+   }finally{Registry.CurrentUser.DeleteSubKey(testKey,false);}
+  }
+ }
+ public Host(bool atLogin){
   using(var b=new Bitmap(32,32)){
    using(var g=Graphics.FromImage(b)){
     g.Clear(Color.FromArgb(81,78,234));
@@ -111,13 +169,14 @@ partial class Host:Form {
   var m=tray.ContextMenuStrip=new ContextMenuStrip();
   start=m.Items.Add("区域截图",null,async delegate{await Task.Delay(220);Shoot();});
   SetupVideo(m);Canvas.ConfigureGlow(m);m.Items.Add("设置快捷键…",null,delegate{Settings();});
+  AddLoginOption(m,LoginKey,Application.ExecutablePath);
   m.Items.Add("退出",null,delegate{if(active!=null){exitAfter=true;StopVideo();}else Application.ExitThread();});
   tray.MouseClick+=(s,e)=>{if(e.Button==MouseButtons.Left)Shoot();};
   tray.Visible=true;
   int n=0;
   if(File.Exists(path))int.TryParse(File.ReadAllText(path),out n);
   if(!Bind(n==0?Keys.Control|Keys.Shift|Keys.A:(Keys)n))Settings();
-  else tray.ShowBalloonTip(3000,"LumaSnap",NameOfKey()+" 截图 · 右键托盘图标修改快捷键",ToolTipIcon.Info);
+  else if(!atLogin)tray.ShowBalloonTip(3000,"LumaSnap",NameOfKey()+" 截图 · 右键托盘图标修改快捷键",ToolTipIcon.Info);
  }
  void Settings(){
   using(var f=new Form{Text="LumaSnap  /  快捷键",ClientSize=new Size(360,144),BackColor=Color.White,StartPosition=FormStartPosition.CenterScreen,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,TopMost=true,KeyPreview=true}){
@@ -628,6 +687,7 @@ class Tests{
      g.DrawString("截图测试   /   Hello World",new Font("Microsoft YaHei UI",20),Brushes.SlateGray,115,232);
     }
     var overlay=Canvas.TestOverlay();
+    Host.CheckLogin();
     Task.Run(()=>Recording.Test(overlay)).GetAwaiter().GetResult();Host.CheckKeys();Recording.CheckCapture();Canvas.Check(b);
     var r=new Reader();Task.Run(()=>r.Read(b)).GetAwaiter().GetResult();
     Assert(r.Content.Contains("2026")&&r.Content.Length==r.Boxes.Count,"OCR "+r.Content);
