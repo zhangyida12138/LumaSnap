@@ -84,7 +84,7 @@ partial class Host {
    if(controls!=null){controls.Dispose();controls=null;}
    timer.Dispose();tray.Icon=original;
    if(bound)UnregisterHotKey(Handle,42);
-   stop.Visible=false;active=null;tray.Text="LumaSnap · "+NameOfKey();
+   stop.Visible=false;active=null;RefreshSource();
    if(exitAfter)Application.ExitThread();
   }
   if(copied)RecordingFile.CleanExpired(videos,file);

@@ -1,3 +1,29 @@
+# LumaSnap 三种截图来源实验版
+
+基于 zhangyida12138/LumaSnap 的 64c5406。适用于 Windows 10 1903 及以上或 Windows 11 x64，建议在 Windows 11 使用。先从托盘退出旧版，再启动 LumaSnap.exe。右键托盘图标，在「截图来源」切换，左键图标或使用现有快捷键启动。首次默认 Ctrl+Shift+A。选择会保存在用户配置目录的 source.txt 中。
+
+| 来源 | 操作 | 捕获位置 |
+| --- | --- | --- |
+| 桌面选区 | 拖动选区，沿用原编辑器与录屏 | Snap.cs 的 Shoot 复制虚拟桌面 |
+| 窗口 | 在系统选择器中选择窗口，若选择显示器则获取整屏 | Sources.Window 和 CaptureItem 使用 Windows Graphics Capture 读取系统提供的表面 |
+| 渲染帧 | 打开本地视频，拖进度条或按空格暂停，复制或保存 | FramePreview.UpdateFrame 在预览缩放前从自有 MediaPlayer 的 D3D11 表面读取 BGRA 像素 |
+
+后两种模式支持复制、保存 PNG、贴图。录屏与完整的选区标注工具仍在桌面模式。窗口被最小化、受保护或停止更新时可能无法提供有效画面。程序不会自动改用桌面截图。
+
+视频模式为静音循环预览，约每 66 毫秒尝试读取最新一帧，可能跳帧。时间显示来自播放器进度，非精确帧时间戳。导出保留预览对应的原尺寸，采用 8 位 RGB，不能保留 HDR 或原始 YUV。它只处理用户打开的文件，不读取其他进程的渲染缓冲区。
+
+学习实验可用同一段视频对比。先在渲染帧模式保存一帧，再用其他播放器打开同一个视频并显示控制栏。在窗口模式选择播放器，最后用桌面模式框选播放器及周围区域。对比控制栏、遮挡、像素尺寸和缩放效果。
+
+## 构建与验证
+
+安装 Windows SDK 和 .NET Framework 4.8，在 64 位 PowerShell 中运行 ./build.ps1。也可把环境变量 LUMASNAP_WINMD 指向 SDK UnionMetadata 下的 Windows.winmd。构建脚本会生成 LumaSnap.exe。
+
+本次验证包括 x64 编译、系统选择器初始化、测试窗口捕获和本地合成 H.264 视频取帧。未覆盖手动选择窗口、多显卡、HDR、全部编解码器和所有原版回归测试。
+
+---
+
+以下为原仓库说明。
+
 <img src="icon-preview.png" width="56" alt="LumaSnap">
 
 # LumaSnap

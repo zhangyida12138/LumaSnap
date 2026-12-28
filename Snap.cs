@@ -88,8 +88,7 @@ partial class Host:Form {
   if(mods==0 || !RegisterHotKey(Handle,next,mods|0x4000,(int)(k&Keys.KeyCode)))return false;
   if(id!=0)UnregisterHotKey(Handle,id);
   id=next;key=k;
-  start.Text="区域截图     "+NameOfKey();
-  tray.Text="LumaSnap · "+NameOfKey();
+  RefreshSource();
   return true;
  }
  public static void CheckKeys(){
@@ -161,7 +160,7 @@ partial class Host:Form {
   tray.Icon=appIcon;
   var m=tray.ContextMenuStrip=new ContextMenuStrip();
   start=m.Items.Add("区域截图",null,async delegate{await Task.Delay(220);Shoot();});
-  SetupVideo(m);Canvas.ConfigureGlow(m);m.Items.Add("设置快捷键…",null,delegate{Settings();});
+  SetupSources(m);SetupVideo(m);Canvas.ConfigureGlow(m);m.Items.Add("设置快捷键…",null,delegate{Settings();});
   AddLoginOption(m,LoginKey,Application.ExecutablePath);
   m.Items.Add("退出",null,delegate{
    if(savingCopy){MessageBox.Show("视频正在另存，请完成后再退出。","LumaSnap");return;}
@@ -194,7 +193,9 @@ partial class Host:Form {
  protected override void WndProc(ref Message m){if(m.Msg==0x312){if(m.WParam.ToInt32()==42)StopVideo();else Shoot();}base.WndProc(ref m);}
  void Shoot(){
   if(active!=null){StopVideo();return;}if(editor!=null&&!editor.IsDisposed)return;
+  if(busy)return;
   if(notice!=null&&!notice.IsDisposed)notice.Close();
+  if(mode!=0){ShootSource(mode);return;}
   var r=SystemInformation.VirtualScreen;
   try{
    var b=new Bitmap(r.Width,r.Height);
